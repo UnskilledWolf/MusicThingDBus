@@ -1,0 +1,19 @@
+{
+    "name": "musicthingdbus",
+    "module": "index.ts",
+    "devDependencies": {
+        "@types/bun": "latest"
+    },
+    "peerDependencies": {
+        "typescript": "^5"
+    },
+    "private": true,
+    "type": "module",
+    "dependencies": {
+        "dbus-next": "^0.10.2",
+        "uuid": "^13.0.0"
+    },
+    "scripts": {
+        "start": "bun index.ts"
+    }
+}
