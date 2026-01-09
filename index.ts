@@ -1,16 +1,54 @@
-import { v4 as uuidv4, v4 } from "uuid"
-import dbus from "dbus-next"
+import { v4 } from "uuid"
+import dbus, { type ClientInterface } from "dbus-next"
+import md5 from "md5"
+import captialize from "capitalize"
 dbus.setBigIntCompat(true)
 
 const PORT = 18423
 
 var fileMap: { [key: string]: string } = {}
+var currentSongHash = ""
 
 type MusicThingReport = {
     title: string
     artist: string
     album: string
     coverArtUrl: string
+}
+
+interface IPlayer extends ClientInterface {
+    Next: () => Promise<void>
+    Previous: () => Promise<void>
+    Pause: () => Promise<void>
+    PlayPause: () => Promise<void>
+    Stop: () => Promise<void>
+    Play: () => Promise<void>
+}
+
+interface IProperties extends ClientInterface {
+    Get: (interfaceName: string, property: string) => Promise<string | boolean>
+}
+
+const playerCapabilities = {
+    canGoNext: false,
+    canGoPrevious: false,
+    canPlay: false,
+    canPause: false,
+    canSeek: false,
+    canControl: false,
+}
+
+async function getCapabilities() {
+    const playerInterface = "org.mpris.MediaPlayer2.Player"
+
+    for (const key of Object.keys(playerCapabilities))
+        await properties.Get(playerInterface, captialize(key, true))
+
+    console.log("Finished gathering player capabilities.")
+}
+
+function hashSong(title: string, artist: string) {
+    return md5(title + artist)
 }
 
 function tryGetValue(values: any, key: string): string {
@@ -35,6 +73,11 @@ function encodeString(data: MusicThingReport): string {
 }
 
 function sendMusicThing(data: MusicThingReport) {
+    // Prevent a song from being reported twice
+    const hash = hashSong(data.title, data.artist)
+    if (hash === currentSongHash) return
+    else currentSongHash = hash
+
     const id = v4()
     fileMap[id] = data.coverArtUrl.substring(6)
     const updatedData = {
@@ -43,7 +86,6 @@ function sendMusicThing(data: MusicThingReport) {
     }
 
     const encoded = encodeString(updatedData)
-    console.log(encoded)
     server.publish("musicThing", encoded)
 }
 
@@ -51,11 +93,15 @@ let bus = dbus.sessionBus()
 
 // getting an object introspects it on the bus and creates the interfaces
 let obj = await bus.getProxyObject(
-    "org.mpris.MediaPlayer2.firefox.instance_1_81",
+    "org.mpris.MediaPlayer2.firefox.instance_1_96",
     "/org/mpris/MediaPlayer2",
 )
 
-let properties = obj.getInterface("org.freedesktop.DBus.Properties")
+let player = obj.getInterface<IPlayer>("org.mpris.MediaPlayer2.Player")
+let properties = obj.getInterface<IProperties>(
+    "org.freedesktop.DBus.Properties",
+)
+getCapabilities()
 
 const server = Bun.serve({
     port: PORT,
@@ -73,6 +119,60 @@ const server = Bun.serve({
 
             const file = Bun.file(filePath)
             return new Response(file)
+        },
+        "/next": {
+            POST: async () => {
+                await player.Next()
+                return new Response()
+            },
+            GET: () => {
+                return new Response(playerCapabilities.canGoNext.toString())
+            },
+        },
+        "/previous": {
+            POST: async () => {
+                await player.Previous()
+                return new Response()
+            },
+            GET: () => {
+                return new Response(playerCapabilities.canGoPrevious.toString())
+            },
+        },
+        "/pause": {
+            POST: async () => {
+                await player.Pause()
+                return new Response()
+            },
+            GET: () => {
+                return new Response(playerCapabilities.canPause.toString())
+            },
+        },
+        "/playPause": {
+            POST: async () => {
+                await player.PlayPause()
+                return new Response()
+            },
+            GET: () => {
+                return new Response(playerCapabilities.canPause.toString())
+            },
+        },
+        "/stop": {
+            POST: async () => {
+                await player.Stop()
+                return new Response()
+            },
+            GET: () => {
+                return new Response(playerCapabilities.canControl.toString())
+            },
+        },
+        "/play": {
+            POST: async () => {
+                await player.Play()
+                return new Response()
+            },
+            GET: () => {
+                return new Response(playerCapabilities.canPlay.toString())
+            },
         },
     },
     fetch(req, server) {
