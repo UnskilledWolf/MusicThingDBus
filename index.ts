@@ -1,33 +1,21 @@
 import { v4 } from "uuid"
-import dbus, { type ClientInterface } from "dbus-next"
+import dbus from "dbus-next"
 import md5 from "md5"
 import captialize from "capitalize"
+import type {
+    IPlayer,
+    IProperties,
+    MusicThingReport,
+    XesamMetadata,
+} from "./types"
 dbus.setBigIntCompat(true)
 
 const PORT = 18423
+const PLAYER_INTERFACE_ID = "org.mpris.MediaPlayer2.Player"
 
 var fileMap: { [key: string]: string } = {}
+var latestMetadata: XesamMetadata | null = null
 var currentSongHash = ""
-
-type MusicThingReport = {
-    title: string
-    artist: string
-    album: string
-    coverArtUrl: string
-}
-
-interface IPlayer extends ClientInterface {
-    Next: () => Promise<void>
-    Previous: () => Promise<void>
-    Pause: () => Promise<void>
-    PlayPause: () => Promise<void>
-    Stop: () => Promise<void>
-    Play: () => Promise<void>
-}
-
-interface IProperties extends ClientInterface {
-    Get: (interfaceName: string, property: string) => Promise<string | boolean>
-}
 
 const playerCapabilities = {
     canGoNext: false,
@@ -39,10 +27,8 @@ const playerCapabilities = {
 }
 
 async function getCapabilities() {
-    const playerInterface = "org.mpris.MediaPlayer2.Player"
-
     for (const key of Object.keys(playerCapabilities))
-        await properties.Get(playerInterface, captialize(key, true))
+        await properties.Get(PLAYER_INTERFACE_ID, captialize(key, true))
 
     console.log("Finished gathering player capabilities.")
 }
@@ -120,7 +106,22 @@ const server = Bun.serve({
             const file = Bun.file(filePath)
             return new Response(file)
         },
-        "/next": {
+        "/data/duration": (req) => {
+            if (latestMetadata && latestMetadata["mpris:length"])
+                return new Response(
+                    latestMetadata["mpris:length"].value[0].toString(),
+                )
+            else return new Response("No Data", { status: 404 })
+        },
+        "/data/position": async (req) => {
+            const position = await properties.Get(
+                PLAYER_INTERFACE_ID,
+                "Position",
+            )
+            if (position) return new Response(position.value[0].toString())
+            else return new Response("No Data", { status: 404 })
+        },
+        "/command/next": {
             POST: async () => {
                 await player.Next()
                 return new Response()
@@ -129,7 +130,7 @@ const server = Bun.serve({
                 return new Response(playerCapabilities.canGoNext.toString())
             },
         },
-        "/previous": {
+        "/command/previous": {
             POST: async () => {
                 await player.Previous()
                 return new Response()
@@ -138,7 +139,7 @@ const server = Bun.serve({
                 return new Response(playerCapabilities.canGoPrevious.toString())
             },
         },
-        "/pause": {
+        "/command/pause": {
             POST: async () => {
                 await player.Pause()
                 return new Response()
@@ -147,7 +148,7 @@ const server = Bun.serve({
                 return new Response(playerCapabilities.canPause.toString())
             },
         },
-        "/playPause": {
+        "/command/playPause": {
             POST: async () => {
                 await player.PlayPause()
                 return new Response()
@@ -156,7 +157,7 @@ const server = Bun.serve({
                 return new Response(playerCapabilities.canPause.toString())
             },
         },
-        "/stop": {
+        "/command/stop": {
             POST: async () => {
                 await player.Stop()
                 return new Response()
@@ -165,7 +166,7 @@ const server = Bun.serve({
                 return new Response(playerCapabilities.canControl.toString())
             },
         },
-        "/play": {
+        "/command/play": {
             POST: async () => {
                 await player.Play()
                 return new Response()
@@ -190,9 +191,10 @@ const server = Bun.serve({
 // listen to signals
 properties.on("PropertiesChanged", (iface, changed, invalidated) => {
     if ("Metadata" in changed) {
-        const data = extractMetadata(changed["Metadata"].value)
+        latestMetadata = changed["Metadata"].value
+        const data = extractMetadata(latestMetadata)
         sendMusicThing(data)
     }
 })
 
-console.log(`Listening on ${server.hostname}:${server.port}`)
+console.log(`Listening on http://${server.hostname}:${server.port}`)
