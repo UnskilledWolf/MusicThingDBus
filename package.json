@@ -14,8 +14,7 @@
     "dependencies": {
         "capitalize": "^2.0.4",
         "dbus-next": "^0.10.2",
-        "md5": "^2.3.0",
-        "uuid": "^13.0.0"
+        "md5": "^2.3.0"
     },
     "scripts": {
         "start": "bun index.ts"

@@ -55,6 +55,7 @@ type PropertyTypes = {
     CanSeek: Variant<boolean>
     CanControl: Variant<boolean>
     Position: Variant<VariantNumber>
+    Metadata: Variant<XesamMetadata>
 }
 
 export interface IProperties extends ClientInterface {

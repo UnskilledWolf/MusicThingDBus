@@ -1,4 +1,3 @@
-import { v4 } from "uuid"
 import dbus from "dbus-next"
 import md5 from "md5"
 import type {
@@ -8,6 +7,7 @@ import type {
     XesamMetadata,
 } from "./types"
 import getPlayers from "./getPlayers"
+
 dbus.setBigIntCompat(true)
 
 const PORT = 18423
@@ -15,7 +15,7 @@ const PLAYER_INTERFACE_ID = "org.mpris.MediaPlayer2.Player"
 
 var fileMap: { [key: string]: string } = {}
 var latestMetadata: XesamMetadata | null = null
-var currentSongHash = ""
+var lastEncodedData = ""
 var playerCapabilities = {
     canGoNext: false,
     canGoPrevious: false,
@@ -40,6 +40,13 @@ async function getCapabilities() {
     }
 
     console.log("Finished gathering player capabilities.")
+}
+
+async function getMetadata(): Promise<XesamMetadata> {
+    const metadata = await properties.Get(PLAYER_INTERFACE_ID, "Metadata")
+
+    if (metadata) return metadata.value
+    else return {}
 }
 
 function hashSong(title: string, artist: string) {
@@ -67,21 +74,30 @@ function encodeString(data: MusicThingReport): string {
     return `${data.title.length}:${data.title}:${data.artist.length}:${data.artist}:${data.album.length}:${data.album}:${data.coverArtUrl.length}:${data.coverArtUrl}:`
 }
 
-function sendMusicThing(data: MusicThingReport) {
+function sendMusicThing(data: MusicThingReport, force: boolean = false) {
     // Prevent a song from being reported twice
-    const hash = hashSong(data.title, data.artist)
-    if (hash === currentSongHash) return
-    else currentSongHash = hash
+    var encoded = encodeString(data)
+    if (!force && encoded === lastEncodedData) return
+    else lastEncodedData = encoded
 
-    const id = v4()
+    const id = hashSong(data.title, data.artist)
     fileMap[id] = data.coverArtUrl.substring(6)
     const updatedData = {
         ...data,
         coverArtUrl: `http://localhost:${PORT}/img/${id}`,
     }
 
-    const encoded = encodeString(updatedData)
+    console.log(
+        `Sending updated data: ${data.title} ${force ? " (forced)" : ""}`,
+    )
+    encoded = encodeString(updatedData) // TODO see if there is a way to do this where the string is only encoded once (maybe skip uuid masking entirely)
     server.publish("musicThing", encoded)
+}
+
+async function updateAndSendMetadata(force: boolean = false) {
+    latestMetadata = await getMetadata()
+    const data = extractMetadata(latestMetadata)
+    sendMusicThing(data, force)
 }
 
 const bus = dbus.sessionBus()
@@ -106,6 +122,7 @@ let player = obj.getInterface<IPlayer>("org.mpris.MediaPlayer2.Player")
 let properties = obj.getInterface<IProperties>(
     "org.freedesktop.DBus.Properties",
 )
+
 getCapabilities()
 
 const server = Bun.serve({
@@ -204,6 +221,8 @@ const server = Bun.serve({
         open: async (ws) => {
             console.log("New Client Connected.")
             ws.subscribe("musicThing")
+
+            updateAndSendMetadata(true)
         },
         message: async (ws, message) => {},
     },
@@ -212,9 +231,7 @@ const server = Bun.serve({
 // listen to signals
 properties.on("PropertiesChanged", (iface, changed, invalidated) => {
     if ("Metadata" in changed) {
-        latestMetadata = changed["Metadata"].value
-        const data = extractMetadata(latestMetadata)
-        sendMusicThing(data)
+        setTimeout(updateAndSendMetadata, 500)
     }
 })
 
