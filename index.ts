@@ -1,13 +1,13 @@
 import { v4 } from "uuid"
 import dbus from "dbus-next"
 import md5 from "md5"
-import captialize from "capitalize"
 import type {
     IPlayer,
     IProperties,
     MusicThingReport,
     XesamMetadata,
 } from "./types"
+import getPlayers from "./getPlayers"
 dbus.setBigIntCompat(true)
 
 const PORT = 18423
@@ -84,11 +84,21 @@ function sendMusicThing(data: MusicThingReport) {
     server.publish("musicThing", encoded)
 }
 
-let bus = dbus.sessionBus()
+const bus = dbus.sessionBus()
+
+const players = await getPlayers(bus)
+
+if (players.length < 1) {
+    console.error("No Players Found!")
+    process.exit(1)
+} else if (players.length > 1) {
+    console.log("Found more than 1 player.", players)
+}
 
 // getting an object introspects it on the bus and creates the interfaces
+console.log(`Listening to player ${players[0]}`)
 let obj = await bus.getProxyObject(
-    "org.mpris.MediaPlayer2.firefox.instance_1_96",
+    players[0] ? players[0] : "org.mpris.MediaPlayer2.firefox.vlc",
     "/org/mpris/MediaPlayer2",
 )
 
@@ -127,6 +137,8 @@ const server = Bun.serve({
                 PLAYER_INTERFACE_ID,
                 "Position",
             )
+            const test = position.value
+
             if (position) return new Response(position.value[0].toString())
             else return new Response("No Data", { status: 404 })
         },

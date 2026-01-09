@@ -43,6 +43,10 @@ export interface IPlayer extends ClientInterface {
     Play: () => Promise<void>
 }
 
+export interface IListNames extends ClientInterface {
+    ListNames: () => Promise<string[]>
+}
+
 type PropertyTypes = {
     CanGoNext: Variant<boolean>
     CanGoPrevious: Variant<boolean>
