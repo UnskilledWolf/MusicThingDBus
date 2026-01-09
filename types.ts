@@ -43,6 +43,19 @@ export interface IPlayer extends ClientInterface {
     Play: () => Promise<void>
 }
 
+type PropertyTypes = {
+    CanGoNext: Variant<boolean>
+    CanGoPrevious: Variant<boolean>
+    CanPlay: Variant<boolean>
+    CanPause: Variant<boolean>
+    CanSeek: Variant<boolean>
+    CanControl: Variant<boolean>
+    Position: Variant<VariantNumber>
+}
+
 export interface IProperties extends ClientInterface {
-    Get: (interfaceName: string, property: string) => Promise<any>
+    Get: <K extends keyof PropertyTypes>(
+        interfaceName: string,
+        property: K,
+    ) => Promise<PropertyTypes[K]>
 }

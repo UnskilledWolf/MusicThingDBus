@@ -16,8 +16,7 @@ const PLAYER_INTERFACE_ID = "org.mpris.MediaPlayer2.Player"
 var fileMap: { [key: string]: string } = {}
 var latestMetadata: XesamMetadata | null = null
 var currentSongHash = ""
-
-const playerCapabilities = {
+var playerCapabilities = {
     canGoNext: false,
     canGoPrevious: false,
     canPlay: false,
@@ -27,8 +26,18 @@ const playerCapabilities = {
 }
 
 async function getCapabilities() {
-    for (const key of Object.keys(playerCapabilities))
-        await properties.Get(PLAYER_INTERFACE_ID, captialize(key, true))
+    playerCapabilities = {
+        canGoNext: (await properties.Get(PLAYER_INTERFACE_ID, "CanGoNext"))
+            .value,
+        canGoPrevious: (
+            await properties.Get(PLAYER_INTERFACE_ID, "CanGoPrevious")
+        ).value,
+        canPlay: (await properties.Get(PLAYER_INTERFACE_ID, "CanPlay")).value,
+        canPause: (await properties.Get(PLAYER_INTERFACE_ID, "CanPause")).value,
+        canSeek: (await properties.Get(PLAYER_INTERFACE_ID, "CanSeek")).value,
+        canControl: (await properties.Get(PLAYER_INTERFACE_ID, "CanControl"))
+            .value,
+    }
 
     console.log("Finished gathering player capabilities.")
 }
